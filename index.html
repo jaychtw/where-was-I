@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f5ed"><title>Where Was I?</title>
+<style>
+*{box-sizing:border-box}body{background:#f7f5ed;color:#293b30;font:16px/1.55 "Atkinson Hyperlegible Next",system-ui,sans-serif;margin:0}
+header,main{max-width:720px;margin:auto;padding:18px 22px}header,.bar,.row,form,.controls{display:flex;align-items:center;gap:10px}header,.bar{justify-content:space-between}header{border-bottom:1px solid #c5c9bb}header b{font:600 23px Georgia,serif}header i{background:#ac5333;width:13px;height:21px;display:inline-block;clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%);margin-right:9px}h1,h2,p{margin:0}h1,h2{font-family:"DM Serif Text",Georgia,serif;font-weight:500}h1{font-size:clamp(34px,6vw,48px)}h2{font-size:26px}section{margin:24px 0}.focus{border:1px solid #bbcbb8;border-left:5px solid #49634b;border-radius:7px;padding:20px;background:#e9efe5}.bar,.controls{flex-wrap:wrap}.controls{margin-top:12px}
+button,select,input,textarea{font:inherit;color:inherit}button,select{min-height:44px;background:#fffdf7;border:1px solid #a1ae9f;padding:6px 12px;border-radius:6px;cursor:pointer}button.primary{background:#385d43;color:white;border-color:#385d43}input,textarea{width:100%;min-width:0;border:1px solid #9ba998;border-radius:5px;padding:10px;background:#fffef9}textarea{display:block;resize:vertical}label{display:block;font-weight:600;margin-bottom:5px}#task{margin:8px 0;overflow-wrap:anywhere}ul{padding:0}.row{border-top:1px solid #c5c9bb;padding:10px 0}.row span{flex:1;overflow-wrap:anywhere}.row button{font-size:.9rem}.complete{text-decoration:line-through}small,footer,#date{color:#525f53}footer{border-top:1px solid #c5c9bb;padding:12px 0;font-size:.85rem}button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #964923;outline-offset:2px}[hidden]{display:none!important}.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}#warning{color:#922e14}
+</style></head><body>
+<header><b><i aria-hidden="true"></i><span id="brand"></span></b><button id="lang"></button></header>
+<main><h1 id="heading"></h1><p id="date"></p>
+<section class="focus" aria-labelledby="now"><div class="bar"><strong id="now"></strong><small id="state"></small></div><p id="guide"></p><div id="active"><h2 id="task"></h2><label id="noteLabel" for="note"></label><textarea id="note" rows="2"></textarea><div class="controls"><button class="primary" id="pause"></button><button id="finish"></button></div></div></section>
+<section><label for="capture" id="captureLabel"></label><form id="form"><input id="capture" required autocomplete="off"><button class="primary" id="add"></button></form></section>
+<section aria-labelledby="log"><div class="bar"><h2 id="log"></h2><select id="day"></select></div><p id="empty"></p><ul id="list"></ul></section>
+<p id="warning" role="alert"></p><div class="sr" role="status" id="status"></div><footer id="foot"></footer></main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const locales = {
+ en:{brand:'Where Was I?',heading:'My notebook',now:'Now',guide:'Choose an entry from your daily log to focus on it.',noteLabel:'My bookmark',hint:'When I come back, the first thing to do is…',working:'In progress',paused:'Paused',pause:'Pause',resume:'Resume',finish:'Complete',captureLabel:'Catch a thought',idea:'A task, a thought, a reminder…',add:'Add',log:'Daily log',today:'Today',empty:'Your page is clear. Add an entry above.',pin:'Focus',here:'In focus',move:'Bring to today',moved:'Carried forward',undo:'Reopen',choose:'Choose a daily log',saved:'Added to today’s log.',foot:'Stored in this browser on this device.',error:'Browser storage is unavailable. Keep this page open to retain your edits.'},
+ zh:{brand:'剛剛做到哪？',heading:'我的筆記本',now:'現在專注',guide:'從每日紀錄選一件現在想做的事。',noteLabel:'我的書籤',hint:'回來時，我要先做的是……',working:'進行中',paused:'已暫停',pause:'暫停',resume:'繼續',finish:'完成',captureLabel:'記下念頭',idea:'待辦事項、念頭或提醒……',add:'新增',log:'每日紀錄',today:'今天',empty:'這一頁還是空白的。在上方記下第一筆吧。',pin:'專注',here:'專注中',move:'移到今天',moved:'已移至後續日期',undo:'重新開啟',choose:'選擇日期',saved:'已加入今天的紀錄。',foot:'資料儲存在這台裝置的瀏覽器中。',error:'瀏覽器目前無法儲存資料。請保持頁面開啟，以保留這次的修改。'}
+};
+const prefix='where-was-i.v1.';
+const data=new Map();
+let temporary=false;
+function readAll(){
+ try{
+  const next=new Map();
+  for(let i=0;i<localStorage.length;i++){
+   const key=localStorage.key(i);
+   if(key?.startsWith(prefix)) next.set(key.slice(prefix.length),JSON.parse(localStorage.getItem(key)));
+  }
+  data.clear();for(const [key,value] of next)data.set(key,value);
+ }catch{temporary=true}
+}
+function set(key,value){
+ data.set(key,value);
+ try{localStorage.setItem(prefix+key,JSON.stringify(value))}
+ catch{temporary=true;$('warning').textContent=words().error}
+}
+function language(){return data.get('lang')||(navigator.language.startsWith('zh')?'zh':'en')}
+function words(){return locales[language()]}
+function today(){
+ const d=new Date();
+ return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+}
+let current=today(),selected=current,returnToNote=false;
+function dateText(d){return new Intl.DateTimeFormat(language()==='zh'?'zh-TW':'en',{dateStyle:'full'}).format(new Date(d+'T12:00:00'))}
+function focused(){return data.get('task.'+data.get('focus'))}
+function change(e,fields){set('task.'+e.id,{...data.get('task.'+e.id),...fields});render()}
+function button(label,click){const b=document.createElement('button');b.textContent=label;b.onclick=click;return b}
+function row(e,w){
+ const li=document.createElement('li'),label=document.createElement('span');
+ li.className='row';label.textContent=e.text;
+ if(e.days.at(-1)!==selected){
+  const migrated=document.createElement('small');migrated.textContent='→ '+w.moved;li.append(label,migrated);return li;
+ }
+ const check=button(e.done?'✓':'○',()=>{
+  if(data.get('focus')===e.id)set('focus',null);
+  change(e,{done:!e.done});$('day').focus();
+ });
+ check.setAttribute('aria-label',(e.done?w.undo:w.finish)+' · '+e.text);
+ li.append(check,label);
+ if(e.done)label.className='complete';
+ else if(selected!==current)li.append(button(w.move,()=>{
+  selected=current;change(e,{days:[...new Set([...e.days,current])]});$('day').focus();
+ }));
+ else if(data.get('focus')===e.id){
+  const mark=document.createElement('small');mark.textContent=w.here;li.append(mark);
+ }else li.append(button(w.pin,()=>{set('focus',e.id);change(e,{paused:false});$('note').focus()}));
+ return li;
+}
+function render(){
+ const w=words(),e=focused(),active=e&&!e.done;
+ document.documentElement.lang=language()==='zh'?'zh-Hant':'en';document.title=w.brand;
+ for(const id of ['brand','heading','now','guide','noteLabel','finish','captureLabel','add','log','empty','foot'])$(id).textContent=w[id];
+ $('lang').textContent=language()==='en'?'繁':'En';
+ $('lang').setAttribute('aria-label',language()==='en'?'切換至繁體中文':'Switch to English');
+ $('date').textContent=dateText(current);$('capture').placeholder=w.idea;
+ $('guide').hidden=!!active;$('active').hidden=!active;
+ $('state').textContent=active?(e.paused?w.paused:w.working):'';
+ if(active){
+  $('task').textContent=e.text;$('note').placeholder=w.hint;
+  const note=data.get('note.'+e.id)||'';
+  if($('note').value!==note)$('note').value=note;
+  $('pause').textContent=e.paused?w.resume:w.pause;
+ }
+ const entries=[...data.entries()].filter(([k])=>k.startsWith('task.')).map(([,v])=>v).sort((a,b)=>a.created-b.created);
+ const days=[...new Set([current,...entries.flatMap(item=>item.days)])].sort().reverse();
+ $('day').replaceChildren(...days.map(d=>new Option(d===current?w.today:dateText(d),d)));
+ $('day').value=selected;$('day').setAttribute('aria-label',w.choose);
+ const visible=entries.filter(item=>item.days.includes(selected));
+ $('list').replaceChildren(...visible.map(item=>row(item,w)));$('empty').hidden=visible.length>0;
+ $('warning').textContent=temporary?w.error:'';
+}
+function rollover(){const d=today();if(d!==current){current=d;selected=d;render()}}
+$('note').oninput=()=>{const e=focused();if(e)set('note.'+e.id,$('note').value)};
+$('pause').onclick=()=>{const e=focused();if(e){change(e,{paused:!e.paused});$('note').focus()}};
+$('finish').onclick=()=>{const e=focused();if(e){set('focus',null);change(e,{done:true});$('capture').focus()}};
+$('capture').onfocus=ev=>{returnToNote=ev.relatedTarget===$('note')};
+$('form').onsubmit=ev=>{
+ ev.preventDefault();const text=$('capture').value.trim();if(!text){$('capture').focus();return}
+ rollover();const id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+ set('task.'+id,{id,text,created:Date.now(),days:[current],paused:false,done:false});
+ selected=current;$('capture').value='';render();$('status').textContent=words().saved;
+ if(returnToNote&&focused())$('note').focus();else $('capture').focus();
+};
+$('day').onchange=()=>{selected=$('day').value;render()};
+$('lang').onclick=()=>{set('lang',language()==='en'?'zh':'en');render()};
+window.addEventListener('storage',()=>{if(!temporary){readAll();render()}});
+document.addEventListener('visibilitychange',rollover);setInterval(rollover,30000);
+readAll();render();
+</script></body></html>
